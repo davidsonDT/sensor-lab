@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sensor Arcade | Tilt Racer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1120;color:#eef2ff;font:15px system-ui}
+main{max-width:1080px;margin:auto;padding:18px}
+h1{margin:0;font-size:28px}h2,h3{margin:.2em 0 .5em}
+p{color:#b8c5d9}
+button,select{font:inherit;background:#26364e;color:white;border:1px solid #526580;border-radius:8px;padding:10px;cursor:pointer}
+button:disabled,select:disabled{opacity:.45;cursor:default}
+.primary{background:#087c59}
+header,.controls{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+header{justify-content:space-between}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;margin-top:14px}
+section,aside{background:#172235;border:1px solid #334155;border-radius:12px;padding:14px}
+canvas{width:100%;height:auto;display:block;background:#243b32;border-radius:8px;outline:none}
+canvas:focus-visible{box-shadow:0 0 0 3px #38bdf8}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 10px}
+.stat{background:#0b1120;border-radius:8px;padding:6px 10px}
+.stat small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.stat b{font-size:22px;font-variant-numeric:tabular-nums}
+small{color:#b8c5d9}
+#status{color:#86efac}
+pre{white-space:pre-wrap;background:#0b1120;padding:10px;border-radius:8px;font-size:12px}
+label{display:block;margin:12px 0}
+input[type=range]{width:100%}
+a{color:#7dd3fc}
+#meter{height:12px;background:#334155;position:relative;border-radius:8px;margin-top:6px}
+#needle{position:absolute;left:50%;width:8px;height:18px;top:-3px;margin-left:-4px;background:#38bdf8;border-radius:4px}
+#message{min-height:24px;font-weight:bold;color:#fcd34d;margin:10px 0}
+#missions{list-style:none;padding:0;margin:0}
+#missions li{padding:6px 8px;margin:4px 0;border-radius:6px;background:#0b1120;color:#b8c5d9;font-size:13px}
+#missions li::before{content:'○ ';color:#64748b}
+#missions li.done{color:#86efac;background:#0f2a22}
+#missions li.done::before{content:'✓ ';color:#86efac}
+.legend{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;font-size:13px;color:#b8c5d9}
+details{margin-top:12px}summary{cursor:pointer;font-weight:bold}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><small>SENSOR ARCADE / GAME 01</small><h1>🏎️ Tilt Racer</h1></div>
+  <div class="controls">
+    <button id="connect" class="primary">Connect USB</button>
+    <button id="disconnect" disabled>Disconnect</button>
+    <button id="mute" aria-pressed="false">🔊 Sound on</button>
+  </div>
+</header>
+<p id="status" role="status">Connect your programmed micro:bit to begin, or switch to keyboard practice.</p>
+
+<div class="layout">
+<section>
+  <div class="stats">
+    <div class="stat"><small>Score</small><b id="score">0</b></div>
+    <div class="stat"><small>Best</small><b id="best">0</b></div>
+    <div class="stat"><small>Level</small><b id="level">1</b></div>
+    <div class="stat"><small>Coins</small><b id="coins">0</b></div>
+  </div>
+  <canvas id="track" width="600" height="420" tabindex="0" aria-label="Racing track. Use the micro:bit tilt or the left and right arrow keys to steer."></canvas>
+  <p id="message" role="status">Hold your micro:bit flat, then calibrate.</p>
+  <div class="controls">
+    <button id="start" class="primary" disabled>Start race</button>
+    <button id="pause" disabled>Pause</button>
+    <button id="calibrate" disabled>Calibrate centre</button>
+  </div>
+</section>
+
+<aside>
+  <h2>Steering</h2>
+  <label style="margin-top:0">Controller
+    <select id="mode">
+      <option value="tilt">micro:bit tilt</option>
+      <option value="keys">Keyboard practice (← →)</option>
+    </select>
+  </label>
+  <div id="angle">Waiting for Roll data</div>
+  <div id="meter"><div id="needle"></div></div>
+
+  <label>Difficulty <select id="difficulty"><option value="easy">Easy (4 lives)</option><option value="medium" selected>Medium (3 lives)</option><option value="hard">Hard (2 lives)</option></select></label>
+  <label>Race speed: <b id="speedLabel">1.0×</b><input id="raceSpeed" type="range" min="0.5" max="2" step="0.1" value="1"><small>Slow ← Normal → Turbo · Adjust during the race</small></label>
+  <label>Sensitivity <input id="sensitivity" type="range" min="15" max="60" value="35"><small>Smaller angle = more sensitive</small></label>
+  <label><input id="reverse" type="checkbox"> Reverse steering</label>
+
+  <h3>Missions <small id="missionCount"></small></h3>
+  <ul id="missions"></ul>
+
+  <details>
+    <summary>How to score</summary>
+    <div class="legend" style="margin-top:8px">
+      <span>🟡</span><span>Coin: +50</span>
+      <span>🚗</span><span>Car passed: +10</span>
+      <span>⚡</span><span>Near miss (pass close to a car): +25 × combo</span>
+      <span>🛡️</span><span>Shield: smash through cars for 6 s</span>
+      <span>❤️</span><span>Extra life</span>
+      <span>📈</span><span>Every 20 s the level goes up and traffic gets faster</span>
+    </div>
+  </details>
+
+  <details>
+    <summary>Get ready (micro:bit)</summary>
+    <p>1. Open <a href="https://makecode.microbit.org/" target="_blank" rel="noopener">MakeCode</a>.<br>2. Paste this into JavaScript and download.<br>3. Close MakeCode's device connection.<br>4. Connect USB here. Hold the board flat and calibrate.</p>
+<pre id="code">basic.forever(function () {
+    serial.writeValue("Roll", input.rotation(Rotation.Roll))
+    basic.pause(50)
+})</pre>
+    <button id="copy">Copy starter code</button>
+    <p><small>Keep the USB cable slack. Tilt gently; do not swing the board.</small></p>
+  </details>
+</aside>
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('track'), ctx = cv.getContext('2d');
+const W = 600, H = 420, LANES = [150, 300, 450], PY = 350;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+/* ---------- Settings ---------- */
+const DIFF = {
+  easy:   { gap: 1.6, lives: 4, ramp: .08 },
+  medium: { gap: 1.2, lives: 3, ramp: .11 },
+  hard:   { gap: .9,  lives: 2, ramp: .14 }
+};
+const CAR_COLOURS = ['#fb923c', '#f87171', '#a78bfa', '#facc15', '#f472b6', '#e2e8f0'];
+const TIPS = [
+  'Tip: Pass close to a car for a NEAR MISS bonus.',
+  'Tip: Chain near misses quickly to build your combo.',
+  'Tip: Grab a 🛡️ shield and drive straight through traffic.',
+  'Tip: Cars with a flashing orange light are about to change lane.',
+  'Tip: Coins are worth 50. Risky lines pay off!',
+  'Tip: Recalibrate if the car drifts when the board is flat.'
+];
+
+/* ---------- Missions ---------- */
+const MISSIONS = [
+  { id: 'coins10',  text: 'Collect 10 coins in one race',     ok: g => g.coins >= 10 },
+  { id: 'near5',    text: 'Pull off 5 near misses',           ok: g => g.near >= 5 },
+  { id: 'lvl3',     text: 'Reach level 3',                    ok: g => g.level >= 3 },
+  { id: 'combo3',   text: 'Hit a ×3 near-miss combo',         ok: g => g.maxCombo >= 3 },
+  { id: 'score500', text: 'Score 500 points',                 ok: g => g.score >= 500 },
+  { id: 'smash3',   text: 'Smash 3 cars with a shield',       ok: g => g.smashed >= 3 },
+  { id: 'clean3',   text: 'Reach level 3 without a crash',    ok: g => g.level >= 3 && g.hits === 0 },
+  { id: 'lvl5',     text: 'Reach level 5',                    ok: g => g.level >= 5 },
+  { id: 'score2k',  text: 'Score 2,000 points',               ok: g => g.score >= 2000 }
+];
+let doneMissions = new Set(store.get('tiltRacerMissions', []));
+function renderMissions() {
+  $('missions').innerHTML = '';
+  for (const m of MISSIONS) {
+    const li = document.createElement('li');
+    li.textContent = m.text;
+    if (doneMissions.has(m.id)) li.className = 'done';
+    $('missions').appendChild(li);
+  }
+  $('missionCount').textContent = `${doneMissions.size}/${MISSIONS.length}`;
+}
+renderMissions();
+
+/* ---------- Sound ---------- */
+let actx = null, muted = !!store.get('tiltRacerMuted', false);
+function sfx(freq, dur = .1, type = 'square', vol = .05, slide = 0, delay = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime + delay, o = actx.createOscillator(), gn = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(gn).connect(actx.destination); o.start(t); o.stop(t + dur + .02);
+  } catch {}
+}
+const SND = {
+  tick:   () => sfx(440, .12, 'square', .05),
+  go:     () => sfx(880, .3, 'square', .06),
+  coin:   () => { sfx(988, .07, 'square', .035); sfx(1319, .12, 'square', .035, 0, .06); },
+  near:   c  => sfx(500 + c * 90, .12, 'triangle', .06, 300),
+  crash:  () => { sfx(160, .4, 'sawtooth', .08, -120); sfx(90, .4, 'square', .05, -40); },
+  smash:  () => sfx(260, .2, 'sawtooth', .06, -150),
+  power:  () => [523, 659, 784, 1047].forEach((f, i) => sfx(f, .1, 'square', .04, 0, i * .07)),
+  level:  () => [659, 784, 988].forEach((f, i) => sfx(f, .14, 'triangle', .07, 0, i * .1)),
+  mission:() => [784, 988, 1175, 1568].forEach((f, i) => sfx(f, .12, 'triangle', .06, 0, i * .08)),
+  over:   () => [392, 330, 262].forEach((f, i) => sfx(f, .25, 'triangle', .07, 0, i * .18)),
+  best:   () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => sfx(f, .12, 'square', .05, 0, i * .09))
+};
+function renderMute() {
+  $('mute').textContent = muted ? '🔇 Sound off' : '🔊 Sound on';
+  $('mute').setAttribute('aria-pressed', String(muted));
+}
+$('mute').onclick = () => { muted = !muted; store.set('tiltRacerMuted', muted); renderMute(); };
+renderMute();
+
+/* ---------- micro:bit serial ---------- */
+let port, reader, reading = false, roll = null, centre = 0, calibrated = false, filtered = 0, lastData = 0;
+const fresh = () => roll !== null && performance.now() - lastData < 1500;
+
+function receive(line) {
+  const m = line.trim().match(/^Roll\s*:\s*(-?\d+(?:\.\d+)?)$/i);
+  if (!m) return;
+  const v = Number(m[1]);
+  if (!Number.isFinite(v) || Math.abs(v) > 180) return;
+  filtered = roll === null ? v : filtered * .65 + v * .35;
+  roll = v; lastData = performance.now();
+  $('status').textContent = 'Connected • receiving real tilt data';
+}
+
+$('connect').onclick = async () => {
+  if (!navigator.serial) { $('status').textContent = 'Web Serial unavailable. Open this page in Chrome or Edge over HTTPS — or try keyboard practice.'; return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    reading = true; roll = null; controls();
+    $('status').textContent = 'Connected • waiting for Roll data';
+    const decoder = new TextDecoder(); let buffer = '';
+    while (reading && port.readable) {
+      reader = port.readable.getReader();
+      try {
+        while (reading) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop();
+          if (buffer.length > 4096) buffer = '';
+          lines.forEach(receive);
+        }
+      } finally { reader.releaseLock(); reader = null; }
+      break;
+    }
+  } catch (e) { $('status').textContent = 'USB: ' + e.message; }
+  finally {
+    reading = false; const p = port; port = null;
+    if (p) try { await p.close(); } catch {}
+    roll = null;
+    if (mode === 'tilt' && ['running', 'countdown'].includes(state)) pauseGame('Signal lost — race paused.');
+    controls();
+  }
+};
+$('disconnect').onclick = async () => {
+  reading = false;
+  if (reader) try { await reader.cancel(); } catch {}
+  $('status').textContent = 'Disconnected';
+};
+$('calibrate').onclick = () => { centre = filtered; calibrated = true; $('message').textContent = 'Centre calibrated. Ready to race!'; SND.tick(); };
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('code').textContent); $('copy').textContent = 'Copied!'; }
+  catch { $('copy').textContent = 'Select and copy the code manually'; }
+};
+
+/* ---------- Input ---------- */
+let mode = 'tilt', keys = { left: false, right: false }, keySteer = 0;
+$('mode').onchange = () => {
+  mode = $('mode').value;
+  $('message').textContent = mode === 'keys'
+    ? 'Keyboard practice: steer with ← → (or A / D). Space to start or pause.'
+    : 'Hold your micro:bit flat, then calibrate.';
+  controls();
+};
+const canPlay = () => mode === 'keys' || fresh();
+addEventListener('keydown', e => {
+  if (e.target.matches('select, input:not([type=checkbox])')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') { keys.left = true; e.preventDefault(); }
+  else if (k === 'arrowright' || k === 'd') { keys.right = true; e.preventDefault(); }
+  else if (k === ' ' || k === 'p') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (['running', 'paused'].includes(state)) togglePause();
+    else if (k === ' ' && ['idle', 'over'].includes(state) && canPlay()) startGame();
+  }
+});
+addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') keys.left = false;
+  if (k === 'arrowright' || k === 'd') keys.right = false;
+});
+addEventListener('blur', () => { keys.left = keys.right = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && ['running', 'countdown'].includes(state)) pauseGame('Paused while the tab was hidden.'); });
+
+/* ---------- Game state ---------- */
+let state = 'idle', g = null, last = performance.now(), road = 0, shake = 0, flash = 0;
+let best = Number(store.get('tiltRacerBest', 0)) || 0;
+$('best').textContent = best;
+const deco = Array.from({ length: 14 }, (_, i) => ({ x: i % 2 ? rand(515, 585) : rand(15, 85), y: rand(0, H), kind: pick(['tree', 'tree', 'bush', 'flower']) }));
+
+function newGame() {
+  const cfg = DIFF[$('difficulty').value];
+  return {
+    cfg, x: 300, lives: cfg.lives, maxLives: cfg.lives + 1, t: 0, level: 1, score: 0, coins: 0,
+    near: 0, combo: 0, comboTimer: 0, maxCombo: 0, smashed: 0, hits: 0, shield: 0, inv: 0,
+    obs: [], items: [], parts: [], pops: [], spawn: 1.2, coinSpawn: 1.6, powerSpawn: rand(10, 14),
+    countdown: 3, lastCount: 4, banner: null, newBest: false, missionsThisRace: 0, lastObsLane: 1
+  };
+}
+function startGame() {
+  if (!canPlay()) return;
+  if (mode === 'tilt' && !calibrated) { centre = filtered; calibrated = true; }
+  g = newGame(); state = 'countdown';
+  $('score').textContent = 0; $('level').textContent = 1; $('coins').textContent = 0;
+  $('message').textContent = 'Get ready…';
+  cv.focus({ preventScroll: true });
+  controls();
+}
+function pauseGame(msg) { state = 'paused'; $('message').textContent = msg || 'Paused'; controls(); }
+function togglePause() {
+  if (state === 'running' || state === 'countdown') pauseGame('Paused — press Resume or Space.');
+  else if (state === 'paused') {
+    if (!canPlay()) { $('message').textContent = 'Reconnect the micro:bit first.'; return; }
+    state = 'countdown'; g.countdown = 3; g.lastCount = 4;
+    $('message').textContent = 'Resuming…'; cv.focus({ preventScroll: true });
+  }
+  controls();
+}
+$('start').onclick = startGame;
+$('pause').onclick = togglePause;
+
+function controls() {
+  const busy = ['running', 'countdown'].includes(state), inRace = busy || state === 'paused';
+  $('start').disabled = !canPlay() || busy;
+  $('start').textContent = state === 'over' ? 'Race again' : inRace ? 'Restart' : 'Start race';
+  $('calibrate').disabled = mode !== 'tilt' || !fresh() || busy;
+  $('pause').disabled = !inRace;
+  $('pause').textContent = state === 'paused' ? 'Resume' : 'Pause';
+  $('difficulty').disabled = inRace;
+  $('mode').disabled = inRace;
+  $('connect').disabled = !!port;
+  $('disconnect').disabled = !port;
+}
+
+function addScore(n, x, y, text, color = '#fde68a') {
+  g.score += n;
+  g.pops.push({ x, y, text: text || `+${n}`, color, life: 1 });
+}
+function burst(x, y, colors, n = 18, power = 220) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = rand(.3, 1) * power;
+    g.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(.4, .9), max: .9, color: pick(colors), size: rand(2, 5) });
+  }
+}
+function checkMissions() {
+  for (const m of MISSIONS) {
+    if (!doneMissions.has(m.id) && m.ok(g)) {
+      doneMissions.add(m.id); g.missionsThisRace++;
+      store.set('tiltRacerMissions', [...doneMissions]);
+      renderMissions(); SND.mission();
+      g.banner = { text: 'MISSION COMPLETE', sub: m.text, life: 2.2, color: '#86efac' };
+    }
+  }
+}
+function endGame() {
+  state = 'over'; shake = .5;
+  g.score = Math.floor(g.score);
+  checkMissions();
+  if (g.score > best) { best = g.score; g.newBest = true; store.set('tiltRacerBest', best); $('best').textContent = best; SND.best(); }
+  else SND.over();
+  $('score').textContent = g.score;
+  $('message').textContent = (g.newBest ? '🏆 New best score! ' : '') + pick(TIPS);
+  controls();
+}
+
+/* ---------- Update ---------- */
+function steering(dt) {
+  if (mode === 'keys') {
+    const target = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    keySteer += (target - keySteer) * Math.min(1, dt * 9);
+    return { ok: true, norm: keySteer, label: target ? (target < 0 ? '◀ Left' : 'Right ▶') : 'Keyboard: centred' };
+  }
+  const ok = fresh();
+  let tilt = filtered - centre;
+  if ($('reverse').checked) tilt = -tilt;
+  const norm = Math.max(-1, Math.min(1, tilt / Number($('sensitivity').value)));
+  return { ok, norm: ok ? norm : 0, label: ok ? `${Math.round(tilt)}° relative to centre` : 'Waiting for Roll data' };
+}
+
+function update(dt, steer) {
+  const raceSpeed = Number($('raceSpeed').value);
+  if (mode === 'tilt' && !steer.ok && ['running', 'countdown'].includes(state)) pauseGame('Signal lost — race paused. Reconnect and resume.');
+
+  shake = Math.max(0, shake - dt); flash = Math.max(0, flash - dt);
+  if (state === 'idle' || state === 'over') { road = (road + 60 * dt) % 60; moveDeco(60 * dt); }
+  if (g) {
+    for (const p of g.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .96; p.vy *= .96; p.life -= dt; }
+    g.parts = g.parts.filter(p => p.life > 0);
+    for (const p of g.pops) { p.y -= 40 * dt; p.life -= dt * .9; }
+    g.pops = g.pops.filter(p => p.life > 0);
+    if (g.banner) { g.banner.life -= dt; if (g.banner.life <= 0) g.banner = null; }
+  }
+
+  if (state === 'countdown') {
+    g.countdown -= dt;
+    const c = Math.ceil(g.countdown);
+    if (c !== g.lastCount && c > 0) { g.lastCount = c; SND.tick(); }
+    if (g.countdown <= 0) { state = 'running'; SND.go(); g.pops.push({ x: 300, y: 200, text: 'GO!', color: '#86efac', life: 1, big: true }); $('message').textContent = mode === 'keys' ? 'Steer with ← →. Dodge cars, grab coins!' : 'Tilt left and right. Dodge cars, grab coins!'; controls(); }
+    g.x = Math.max(123, Math.min(477, g.x + steer.norm * 300 * dt));
+    return;
+  }
+  if (state !== 'running') return;
+
+  g.t += dt;
+  const lvl = 1 + Math.floor(g.t / 20);
+  if (lvl > g.level) {
+    g.level = lvl; $('level').textContent = lvl; SND.level();
+    g.banner = { text: `LEVEL ${lvl}`, sub: lvl === 3 ? 'Watch for lane-changers!' : 'Traffic speeds up!', life: 2, color: '#7dd3fc' };
+  }
+  const speed = 130 * (1 + g.cfg.ramp * Math.min(g.level - 1, 12)) * raceSpeed;
+
+  g.x = Math.max(123, Math.min(477, g.x + steer.norm * 300 * dt));
+  road = (road + speed * dt) % 60; moveDeco(speed * dt);
+  g.shield = Math.max(0, g.shield - dt); g.inv = Math.max(0, g.inv - dt);
+  if (g.comboTimer > 0) { g.comboTimer -= dt; if (g.comboTimer <= 0) g.combo = 0; }
+  g.score += dt * 2 * g.level; // small distance bonus
+
+  // Spawn traffic
+  g.spawn -= dt;
+  if (g.spawn <= 0) {
+    let lane = Math.floor(Math.random() * 3);
+    const o = { x: LANES[lane], y: -35, color: pick(CAR_COLOURS), passed: false, tx: null };
+    if (g.level >= 3 && Math.random() < Math.min(.5, (g.level - 2) * .12)) {
+      const n = lane === 0 ? 1 : lane === 2 ? 1 : pick([0, 2]);
+      o.tx = LANES[n];
+    }
+    g.obs.push(o); g.lastObsLane = lane;
+    g.spawn = (g.cfg.gap * (1 - Math.min(.35, (g.level - 1) * .04)) + Math.random() * .35) / raceSpeed;
+  }
+  // Spawn coin trains
+  g.coinSpawn -= dt;
+  if (g.coinSpawn <= 0) {
+    const lanes = [0, 1, 2].filter(l => l !== g.lastObsLane);
+    const lx = LANES[pick(lanes)], n = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) g.items.push({ type: 'coin', x: lx, y: -30 - i * 45 });
+    g.coinSpawn = rand(2, 3.2) / raceSpeed;
+  }
+  // Spawn power-ups
+  g.powerSpawn -= dt;
+  if (g.powerSpawn <= 0) {
+    const type = g.lives < g.maxLives && Math.random() < .35 ? 'heart' : 'shield';
+    g.items.push({ type, x: pick(LANES), y: -30 });
+    g.powerSpawn = rand(11, 16);
+  }
+
+  // Move traffic and collide
+  for (const o of g.obs) {
+    o.y += speed * dt;
+    if (o.tx !== null && o.y > 70) {
+      const d = o.tx - o.x, step = 90 * dt;
+      o.x += Math.abs(d) < step ? d : Math.sign(d) * step;
+      if (o.x === o.tx) o.tx = null;
+    }
+    if (o.dead) continue;
+    if (Math.abs(o.x - g.x) < 29 && Math.abs(o.y - PY) < 50) {
+      if (g.shield > 0) {
+        o.dead = true; g.smashed++; SND.smash(); shake = .2;
+        burst(o.x, o.y, [o.color, '#fff', '#fde68a'], 24);
+        addScore(30, o.x, o.y - 20, 'SMASH +30', '#7dd3fc');
+      } else if (g.inv <= 0) {
+        o.dead = true; g.lives--; g.hits++; g.inv = 1.6; g.combo = 0; g.comboTimer = 0;
+        shake = .45; flash = .25; SND.crash();
+        burst((o.x + g.x) / 2, PY - 25, ['#f97316', '#facc15', '#ef4444', '#94a3b8'], 30, 260);
+        if (g.lives <= 0) { endGame(); return; }
+        g.pops.push({ x: g.x, y: PY - 50, text: `${g.lives} ${g.lives === 1 ? 'life' : 'lives'} left`, color: '#fca5a5', life: 1.2 });
+      }
+    }
+    if (!o.passed && !o.dead && o.y - 27 > PY + 27) {
+      o.passed = true;
+      const dx = Math.abs(o.x - g.x);
+      if (dx < 70) {
+        g.near++; g.combo++; g.comboTimer = 3.5; g.maxCombo = Math.max(g.maxCombo, g.combo);
+        SND.near(g.combo);
+        addScore(25 * g.combo, g.x, PY - 60, g.combo > 1 ? `NEAR MISS ×${g.combo}  +${25 * g.combo}` : 'NEAR MISS +25', '#f0abfc');
+      } else addScore(10, o.x, H - 20, '+10', '#cbd5e1');
+    }
+  }
+  g.obs = g.obs.filter(o => !o.dead && o.y < H + 60);
+
+  // Items
+  for (const it of g.items) {
+    it.y += speed * dt;
+    if (!it.got && Math.abs(it.x - g.x) < 32 && Math.abs(it.y - PY) < 38) {
+      it.got = true;
+      if (it.type === 'coin') { g.coins++; $('coins').textContent = g.coins; SND.coin(); burst(it.x, it.y, ['#facc15', '#fde68a'], 8, 120); addScore(50, it.x, it.y - 10, '+50'); }
+      else if (it.type === 'shield') { g.shield = 6; SND.power(); burst(it.x, it.y, ['#38bdf8', '#e0f2fe'], 20); g.banner = { text: 'SHIELD!', sub: 'Smash through traffic', life: 1.4, color: '#38bdf8' }; }
+      else if (it.type === 'heart') { g.lives = Math.min(g.maxLives, g.lives + 1); SND.power(); burst(it.x, it.y, ['#f87171', '#fecaca'], 20); g.pops.push({ x: it.x, y: it.y - 20, text: '+1 LIFE', color: '#fca5a5', life: 1.2 }); }
+    }
+  }
+  g.items = g.items.filter(it => !it.got && it.y < H + 40);
+
+  $('score').textContent = Math.floor(g.score);
+  checkMissions();
+}
+function moveDeco(dy) { for (const d of deco) { d.y += dy; if (d.y > H + 30) { d.y = -30; d.x = d.x > 300 ? rand(515, 585) : rand(15, 85); } } }
+
+/* ---------- Drawing ---------- */
+function drawCar(cx, cy, color, opts = {}) {
+  ctx.fillStyle = '#111827';
+  for (const dx of [-19, 12]) for (const dy of [-21, 12]) ctx.fillRect(cx + dx, cy + dy, 7, 12);
+  ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(cx - 15, cy - 27, 30, 54, 7); ctx.fill();
+  if (opts.player) { ctx.fillStyle = '#fff'; ctx.fillRect(cx - 3, cy - 27, 6, 54); }
+  ctx.fillStyle = '#b9e6ff'; ctx.fillRect(cx - 10, cy - 15, 20, 12);
+  ctx.fillStyle = '#fef3c7'; ctx.fillRect(cx - 11, cy - 24, 6, 4); ctx.fillRect(cx + 5, cy - 24, 6, 4);
+  if (opts.blink && Math.floor(performance.now() / 150) % 2) {
+    ctx.fillStyle = '#f59e0b';
+    const side = opts.blink > 0 ? 1 : -1;
+    ctx.beginPath(); ctx.arc(cx + side * 15, cy + 22, 5, 0, 7); ctx.arc(cx + side * 15, cy - 22, 5, 0, 7); ctx.fill();
+  }
+}
+function drawDeco(d) {
+  if (d.kind === 'tree') {
+    ctx.fillStyle = '#163826'; ctx.beginPath(); ctx.arc(d.x + 3, d.y + 4, 16, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2f7a4b'; ctx.beginPath(); ctx.arc(d.x, d.y, 15, 0, 7); ctx.fill();
+    ctx.fillStyle = '#3f9a5e'; ctx.beginPath(); ctx.arc(d.x - 4, d.y - 4, 7, 0, 7); ctx.fill();
+  } else if (d.kind === 'bush') {
+    ctx.fillStyle = '#2a6a41'; ctx.beginPath(); ctx.arc(d.x, d.y, 8, 0, 7); ctx.arc(d.x + 9, d.y + 2, 7, 0, 7); ctx.fill();
+  } else {
+    ctx.fillStyle = '#fde68a'; for (const [ox, oy] of [[0, 0], [8, 5], [-6, 7]]) { ctx.beginPath(); ctx.arc(d.x + ox, d.y + oy, 2.5, 0, 7); ctx.fill(); }
+  }
+}
+function drawItem(it, t) {
+  const bob = Math.sin(t * 6 + it.y * .05) * 2;
+  if (it.type === 'coin') {
+    const s = Math.max(.25, Math.abs(Math.cos(t * 4 + it.y * .02)));
+    ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#a16207'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(it.x, it.y + bob, 11 * s, 11, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef9c3'; ctx.fillRect(it.x - 1.5 * s, it.y + bob - 5, 3 * s, 10);
+  } else {
+    const col = it.type === 'shield' ? '#38bdf8' : '#f87171';
+    ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = 16;
+    ctx.fillStyle = '#0b1120'; ctx.strokeStyle = col; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(it.x, it.y + bob, 16, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = col; ctx.font = 'bold 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(it.type === 'shield' ? '⛨' : '♥', it.x, it.y + bob + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+function panel(y, h) { ctx.fillStyle = '#000b'; ctx.beginPath(); ctx.roundRect(110, y, 380, h, 14); ctx.fill(); }
+function text(str, x, y, size, color = '#fff', weight = 'bold') { ctx.fillStyle = color; ctx.font = `${weight} ${size}px system-ui`; ctx.textAlign = 'center'; ctx.fillText(str, x, y); }
+
+function draw(now) {
+  const t = now / 1000;
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-1, 1) * shake * 18, rand(-1, 1) * shake * 18);
+
+  // Scenery & road
+  ctx.fillStyle = '#214b38'; ctx.fillRect(-20, -20, W + 40, H + 40);
+  for (const d of deco) drawDeco(d);
+  ctx.fillStyle = '#343c49'; ctx.fillRect(100, -20, 400, H + 40);
+  for (let y = -60 + road; y < H; y += 30) {
+    ctx.fillStyle = Math.floor((y - road) / 30) % 2 ? '#ef4444' : '#f8fafc';
+    ctx.fillRect(94, y, 8, 30); ctx.fillRect(498, y, 8, 30);
+  }
+  ctx.fillStyle = '#cbd5e1';
+  for (let y = -60 + road; y < H; y += 60) { ctx.fillRect(223, y, 4, 30); ctx.fillRect(373, y, 4, 30); }
+
+  if (g) {
+    for (const it of g.items) drawItem(it, t);
+    for (const o of g.obs) drawCar(o.x, o.y, o.color, { blink: o.tx !== null ? o.tx - o.x : 0 });
+    const blinkOff = g.inv > 0 && Math.floor(t * 12) % 2;
+    if (!blinkOff) drawCar(g.x, PY, '#38bdf8', { player: true });
+    if (g.shield > 0) {
+      const fade = g.shield < 1.5 && Math.floor(t * 8) % 2;
+      if (!fade) { ctx.strokeStyle = '#7dd3fcbb'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(g.x, PY, 40 + Math.sin(t * 10) * 2, 0, 7); ctx.stroke(); ctx.fillStyle = '#38bdf822'; ctx.fill(); }
+    }
+    for (const p of g.parts) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); }
+    ctx.globalAlpha = 1;
+    for (const p of g.pops) { ctx.globalAlpha = Math.min(1, p.life * 1.5); text(p.text, p.x, p.y, p.big ? 56 : 17, p.color); }
+    ctx.globalAlpha = 1;
+  } else {
+    drawCar(300, PY, '#38bdf8', { player: true });
+  }
+  ctx.restore();
+
+  if (flash > 0) { ctx.fillStyle = `rgba(239,68,68,${flash})`; ctx.fillRect(0, 0, W, H); }
+
+  // HUD
+  if (g && state !== 'idle') {
+    ctx.textAlign = 'left'; ctx.font = 'bold 22px system-ui';
+    for (let i = 0; i < g.maxLives; i++) { ctx.fillStyle = i < g.lives ? '#f87171' : '#ffffff33'; ctx.fillText('♥', 12 + i * 22, 30); }
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'right';
+    ctx.fillText(`LEVEL ${g.level}`, W - 12, 26);
+    if (g.combo > 1) { ctx.fillStyle = '#f0abfc'; ctx.fillText(`COMBO ×${g.combo}`, W - 12, 46); ctx.fillStyle = '#f0abfc88'; ctx.fillRect(W - 92, 52, 80 * (g.comboTimer / 3.5), 4); }
+    if (g.shield > 0) { ctx.fillStyle = '#0b1120aa'; ctx.fillRect(12, 40, 80, 8); ctx.fillStyle = '#38bdf8'; ctx.fillRect(12, 40, 80 * (g.shield / 6), 8); }
+    // level progress
+    ctx.fillStyle = '#ffffff22'; ctx.fillRect(100, 0, 400, 4);
+    ctx.fillStyle = '#7dd3fc'; ctx.fillRect(100, 0, 400 * ((g.t % 20) / 20), 4);
+  }
+  if (g && g.banner && state !== 'over') {
+    const b = g.banner, a = Math.min(1, b.life * 2);
+    ctx.globalAlpha = a; panel(70, 70);
+    text(b.text, 300, 108, 30, b.color); text(b.sub, 300, 130, 14, '#e2e8f0', 'normal');
+    ctx.globalAlpha = 1;
+  }
+
+  // Overlays
+  if (state === 'idle') {
+    panel(120, 160);
+    text('READY TO RACE?', 300, 168, 30);
+    text(mode === 'keys' ? 'Steer with ← → or A / D' : 'Tilt your micro:bit to steer', 300, 200, 16, '#cbd5e1', 'normal');
+    text('Dodge cars · grab coins · shave past for combos', 300, 224, 15, '#fde68a', 'normal');
+    text(canPlay() ? 'Press Start or Space' : 'Connect micro:bit or pick keyboard practice', 300, 258, 15, '#86efac');
+  } else if (state === 'countdown') {
+    const c = Math.ceil(g.countdown), s = 1 + (g.countdown % 1) * .6;
+    ctx.save(); ctx.translate(300, 200); ctx.scale(s, s);
+    text(String(c), 0, 25, 80, c === 1 ? '#86efac' : '#fff'); ctx.restore();
+    text(mode === 'tilt' ? 'Hold the board level…' : 'Get ready…', 300, 270, 16, '#e2e8f0', 'normal');
+  } else if (state === 'paused') {
+    panel(150, 100); text('PAUSED', 300, 200, 30); text('Resume or press Space', 300, 228, 15, '#cbd5e1', 'normal');
+  } else if (state === 'over') {
+    panel(85, 250);
+    text('RACE OVER', 300, 128, 30);
+    text(String(g.score), 300, 185, 52, g.newBest ? '#fde68a' : '#fff');
+    if (g.newBest && Math.floor(t * 3) % 2) text('★ NEW BEST! ★', 300, 214, 18, '#fde68a');
+    else if (!g.newBest) text(`Best: ${best}  ·  ${Math.max(0, best - g.score)} to beat it`, 300, 214, 15, '#cbd5e1', 'normal');
+    text(`Level ${g.level}  ·  ${g.coins} coins  ·  ${g.near} near misses  ·  best combo ×${g.maxCombo}`, 300, 248, 14, '#e2e8f0', 'normal');
+    if (g.missionsThisRace) text(`✓ ${g.missionsThisRace} mission${g.missionsThisRace > 1 ? 's' : ''} completed!`, 300, 276, 15, '#86efac');
+    text('Press Race again or Space', 300, 312, 15, '#86efac');
+  }
+}
+
+/* ---------- Loop ---------- */
+$('raceSpeed').addEventListener('input', () => { $('speedLabel').textContent = Number($('raceSpeed').value).toFixed(1) + '×'; });
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  const steer = steering(dt);
+  $('angle').textContent = steer.label;
+  $('needle').style.left = (50 + steer.norm * 47) + '%';
+  update(dt, steer);
+  draw(now);
+  controls();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
